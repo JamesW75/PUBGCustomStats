@@ -267,6 +267,8 @@ namespace PUBGCustomStats.Web.Pages
                     return "Carrera";
                 case "BP_Cayenne_EP_C":
                     return "Cayenne";
+                case "BP_ContinentalGTC_LGD_C":
+                    return "Continental GT";
                 case "BP_Chiron_ULT_C":
                 case "BP_Chiron_LGD_C":
                     return "Chiron";
@@ -301,6 +303,8 @@ namespace PUBGCustomStats.Web.Pages
                     return "Jerrycan Fire";
                 case "BP_Food_Truck_C":
                     return "Food Truck";
+                case "BP_FlyingSpur_LGD_C":
+                    return "Flying Spur";
                 case "BP_Helicopter_C":
                     return "Pillar Scout Helicopter";
                 case "BP_IncendiaryDebuff_C":
@@ -667,6 +671,7 @@ namespace PUBGCustomStats.Web.Pages
                 case "Item_Ghillie_01_C":
                 case "Item_Ghillie_02_C":
                 case "Item_Ghillie_03_C":
+                case "Item_Ghillie_04_C":
                 case "Item_Ghillie_05_C":
                 case "Item_Ghillie_07_C":
                     return "Ghillie Suit";
