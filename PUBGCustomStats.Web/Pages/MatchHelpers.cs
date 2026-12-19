@@ -667,6 +667,7 @@ namespace PUBGCustomStats.Web.Pages
                 case "Item_Ghillie_01_C":
                 case "Item_Ghillie_02_C":
                 case "Item_Ghillie_03_C":
+                case "Item_Ghillie_04_C":
                 case "Item_Ghillie_05_C":
                 case "Item_Ghillie_07_C":
                     return "Ghillie Suit";
