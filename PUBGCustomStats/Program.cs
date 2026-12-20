@@ -33,7 +33,8 @@ using PUBGCustomStats.Logic;
  * --hidevitalsigns <matchId>            Hide vital signs on the match page
  * --getmatches <gamerTag>               Get recent matches for a player
  * --setrandom <playerId>                Mark the specified player as random in the database
- * --reparseallmatches                  Reprocess telemetry for every saved match in the database
+ * --setrandominteractive [matchCount]   Interactively mark players as random (default: 1)
+ * --reparseallmatches                   Reprocess telemetry for every saved match in the database
  * --cleanup                             Delete players with no matches and clans with no players
  */
 
