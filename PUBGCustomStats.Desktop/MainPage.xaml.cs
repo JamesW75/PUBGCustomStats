@@ -3,6 +3,7 @@ using PUBGCustomStats.Data;
 using PUBGCustomStats.Logic;
 using System;
 using System.Text.Json;
+using System.Text;
 using PUBGCustomStats.Desktop.ViewModels;
 using System.Linq;
 
@@ -10,6 +11,7 @@ namespace PUBGCustomStats.Desktop
 {
     public partial class MainPage : ContentPage
     {
+        private static readonly SemaphoreSlim ConsoleOutputLock = new(1, 1);
         int count = 0;
         // helper to get named controls from XAML
         private T? GetControl<T>(string name) where T : class
@@ -249,7 +251,7 @@ namespace PUBGCustomStats.Desktop
 
                 var sessionGuid = _matchImportSessionGuid.Value;
 
-                var importResult = await Task.Run(() =>
+                var importResult = await RunWithConsoleOutputAsync("Adding selected matches...", () =>
                 {
                     var integrationService = new PUBGCustomStats.Integration.IntegrationService(apiKey);
                     var matchLogic = new PUBGCustomStats.Logic.Match(options, integrationService);
@@ -260,12 +262,15 @@ namespace PUBGCustomStats.Desktop
                     {
                         try
                         {
+                            Console.WriteLine($"Adding match {match.MatchGuid}...");
                             matchLogic.AddMatch(match.MatchGuid, sessionGuid, match.MatchName);
                             addedCount++;
+                            Console.WriteLine($"Finished adding match {match.MatchGuid}.");
                         }
                         catch (Exception ex)
                         {
                             failures.Add($"{match.MatchGuid}: {ex.Message}");
+                            Console.WriteLine($"Failed to add match {match.MatchGuid}: {ex.Message}");
                         }
                     }
 
@@ -744,8 +749,16 @@ namespace PUBGCustomStats.Desktop
 
                 var optionsBuilder = new DbContextOptionsBuilder<PUBGCustomStatsContext>();
                 optionsBuilder.UseSqlite(_connectionString);
+                var matchGuid = _selectedMatch.Match.MatchGuid;
                 var matchLogic = new PUBGCustomStats.Logic.Match(optionsBuilder.Options, CreateIntegrationService(optionsBuilder.Options));
-                if (!matchLogic.DeleteMatch(_selectedMatch.Match.MatchGuid))
+                var deleted = await RunWithConsoleOutputAsync("Deleting match...", () =>
+                {
+                    Console.WriteLine($"Deleting match {matchGuid} and related statistics...");
+                    var result = matchLogic.DeleteMatch(matchGuid);
+                    Console.WriteLine(result ? $"Finished deleting match {matchGuid}." : $"Match {matchGuid} was not found.");
+                    return result;
+                });
+                if (!deleted)
                 {
                     await DisplayAlert("Delete Match", "The match could not be found.", "OK");
                     return;
@@ -897,16 +910,20 @@ namespace PUBGCustomStats.Desktop
                     }
 
                     var matchName = nameEntry?.Text?.Trim();
-                    await Task.Run(() => matchLogic.AddMatch(
-                        matchGuid,
-                        _matchCreationSessionGuid.Value,
-                        string.IsNullOrWhiteSpace(matchName) ? null : matchName));
-                    matchLogic.IncludeExcludeMatch(matchGuid, !(doNotCount?.IsToggled ?? false));
-                    matchLogic.SetDisplaySettings(
-                        matchGuid,
-                        GetControl<Switch>("EditorShowKnockMatrixSwitch")?.IsToggled ?? true,
-                        GetControl<Switch>("EditorShowWeaponMatrixSwitch")?.IsToggled ?? true,
-                        GetControl<Switch>("EditorShowVitalSignsSwitch")?.IsToggled ?? true);
+                    var sessionGuid = _matchCreationSessionGuid.Value;
+                    var includeMatch = !(doNotCount?.IsToggled ?? false);
+                    var showKnockMatrix = GetControl<Switch>("EditorShowKnockMatrixSwitch")?.IsToggled ?? true;
+                    var showWeaponMatrix = GetControl<Switch>("EditorShowWeaponMatrixSwitch")?.IsToggled ?? true;
+                    var showVitalSigns = GetControl<Switch>("EditorShowVitalSignsSwitch")?.IsToggled ?? true;
+                    await RunWithConsoleOutputAsync("Adding match...", () =>
+                    {
+                        Console.WriteLine($"Adding match {matchGuid} to session {sessionGuid}...");
+                        matchLogic.AddMatch(matchGuid, sessionGuid, string.IsNullOrWhiteSpace(matchName) ? null : matchName);
+                        matchLogic.IncludeExcludeMatch(matchGuid, includeMatch);
+                        matchLogic.SetDisplaySettings(matchGuid, showKnockMatrix, showWeaponMatrix, showVitalSigns);
+                        Console.WriteLine($"Finished adding match {matchGuid}.");
+                        return true;
+                    });
                     _matchCreationSessionGuid = null;
                 }
                 else if (_sessionCreationSeasonGuid.HasValue)
@@ -984,6 +1001,70 @@ namespace PUBGCustomStats.Desktop
         {
             var apiKey = new Config(options).GetAPIKey();
             return new PUBGCustomStats.Integration.IntegrationService(apiKey ?? string.Empty);
+        }
+
+        private async Task<T> RunWithConsoleOutputAsync<T>(string operationName, Func<T> operation)
+        {
+            var progressPanel = GetControl<Border>("OperationProgressPanel");
+            var progressLabel = GetControl<Label>("OperationProgressLabel");
+            var progressIndicator = GetControl<ActivityIndicator>("OperationProgressIndicator");
+            var consoleOutput = GetControl<Editor>("OperationConsoleOutput");
+
+            if (consoleOutput != null)
+                consoleOutput.Text = string.Empty;
+            if (progressLabel != null)
+                progressLabel.Text = operationName;
+            if (progressPanel != null)
+                progressPanel.IsVisible = true;
+            if (progressIndicator != null)
+                progressIndicator.IsRunning = true;
+
+            await ConsoleOutputLock.WaitAsync();
+            var originalOutput = Console.Out;
+            try
+            {
+                Console.SetOut(new UiConsoleWriter(text => MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    if (consoleOutput == null)
+                        return;
+
+                    consoleOutput.Text += text;
+                    consoleOutput.CursorPosition = consoleOutput.Text.Length;
+                })));
+
+                return await Task.Run(operation);
+            }
+            finally
+            {
+                Console.SetOut(originalOutput);
+                ConsoleOutputLock.Release();
+                if (progressIndicator != null)
+                    progressIndicator.IsRunning = false;
+                if (progressPanel != null)
+                    progressPanel.IsVisible = false;
+            }
+        }
+
+        private sealed class UiConsoleWriter : System.IO.TextWriter
+        {
+            private readonly Action<string> _writeToUi;
+
+            public UiConsoleWriter(Action<string> writeToUi)
+            {
+                _writeToUi = writeToUi;
+            }
+
+            public override Encoding Encoding => Encoding.UTF8;
+
+            public override void Write(string? value)
+            {
+                if (!string.IsNullOrEmpty(value))
+                    _writeToUi(value);
+            }
+
+            public override void Write(char value) => _writeToUi(value.ToString());
+
+            public override void WriteLine(string? value) => _writeToUi((value ?? string.Empty) + NewLine);
         }
 
         private void HideMatchDisplaySettings()

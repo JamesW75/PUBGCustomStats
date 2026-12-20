@@ -211,6 +211,15 @@
                     </HorizontalStackLayout>
                 </Grid>
             </Border>
+            <Border x:Name="OperationProgressPanel" Grid.Row="0" Padding="12" BackgroundColor="#FFFFFF" IsVisible="False" ZIndex="2">
+                <VerticalStackLayout Spacing="8">
+                    <HorizontalStackLayout Spacing="10" VerticalOptions="Center">
+                        <ActivityIndicator x:Name="OperationProgressIndicator" IsRunning="False" Color="{StaticResource Primary}" />
+                        <Label x:Name="OperationProgressLabel" FontAttributes="Bold" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+                    <Editor x:Name="OperationConsoleOutput" IsReadOnly="True" HeightRequest="120" FontFamily="Consolas" FontSize="12" />
+                </VerticalStackLayout>
+            </Border>
 
             <!-- Browser area -->
             <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*">
