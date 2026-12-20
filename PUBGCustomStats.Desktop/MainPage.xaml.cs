@@ -82,18 +82,118 @@ namespace PUBGCustomStats.Desktop
 
         private async void OnAddSessionClicked(object? sender, EventArgs e)
         {
-            await DisplayAlert("Add Session", "Add Session clicked", "OK");
+            var currentSeason = _seasonItems?.FirstOrDefault(item => item.Season.IsCurrentSeason);
+            if (currentSeason == null)
+            {
+                await DisplayAlert("Add Session", "There is no current season. Create or mark a season as current first.", "OK");
+                return;
+            }
+
+            _selectedSeason = null;
+            _selectedSession = null;
+            _selectedMatch = null;
+            _matchCreationSessionGuid = null;
+            _sessionCreationSeasonGuid = currentSeason.Season.SeasonGuid;
+
+            var heading = GetControl<Label>("EditorHeadingLabel");
+            var nameEntry = GetControl<Entry>("EditorNameEntry");
+            var dateEntry = GetControl<Entry>("EditorDateEntry");
+            var dateLabel = GetControl<Label>("EditorDateLabel");
+            var doNotCountLabel = GetControl<Label>("EditorDoNotCountLabel");
+            var doNotCount = GetControl<Switch>("EditorDoNotCountSwitch");
+            var mapNameLabel = GetControl<Label>("EditorMapNameLabel");
+            var mapLabel = GetControl<Label>("EditorMapLabel");
+            GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
+            GetControl<Entry>("EditorMatchGuidEntry")?.SetValue(IsVisibleProperty, false);
+
+            heading?.SetValue(Label.TextProperty, "Add Session");
+            nameEntry?.SetValue(Entry.TextProperty, string.Empty);
+            dateEntry?.SetValue(Entry.TextProperty, DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            if (dateEntry != null) dateEntry.IsVisible = true;
+            if (dateLabel != null) dateLabel.IsVisible = false;
+            if (doNotCountLabel != null) doNotCountLabel.IsVisible = false;
+            if (doNotCount != null) doNotCount.IsVisible = false;
+            if (mapNameLabel != null) mapNameLabel.IsVisible = false;
+            if (mapLabel != null)
+            {
+                mapLabel.Text = string.Empty;
+                mapLabel.IsVisible = false;
+            }
+            HideMatchDisplaySettings();
+            GetControl<WebView>("BrowserView")?.SetValue(WebView.SourceProperty, "http://localhost:5209/");
+
+            ClearSelection();
+            currentSeason.IsExpanded = true;
         }
 
         private async void OnAddMatchClicked(object? sender, EventArgs e)
         {
-            await DisplayAlert("Add Match", "Add Match clicked", "OK");
+            if (string.IsNullOrWhiteSpace(_connectionString))
+            {
+                await DisplayAlert("Add Match", "The database connection is not available.", "OK");
+                return;
+            }
+
+            try
+            {
+                var optionsBuilder = new DbContextOptionsBuilder<PUBGCustomStatsContext>();
+                optionsBuilder.UseSqlite(_connectionString);
+                var sessionLogic = new Session(optionsBuilder.Options);
+                var currentSessionGuid = sessionLogic.GetCurrentSession();
+                var currentSession = _seasonItems?
+                    .SelectMany(season => season.Sessions)
+                    .FirstOrDefault(session => session.Session.SessionGuid == currentSessionGuid);
+                if (currentSession == null)
+                {
+                    await DisplayAlert("Add Match", "The current session is not available in the session list.", "OK");
+                    return;
+                }
+
+                _selectedSeason = null;
+                _selectedSession = null;
+                _selectedMatch = null;
+                _sessionCreationSeasonGuid = null;
+                _matchCreationSessionGuid = currentSessionGuid;
+
+                GetControl<Label>("EditorHeadingLabel")?.SetValue(Label.TextProperty, "Add Match");
+                GetControl<Entry>("EditorNameEntry")?.SetValue(Entry.TextProperty, string.Empty);
+                GetControl<Entry>("EditorMatchGuidEntry")?.SetValue(Entry.TextProperty, string.Empty);
+                GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, true);
+                GetControl<Entry>("EditorMatchGuidEntry")?.SetValue(IsVisibleProperty, true);
+                GetControl<Entry>("EditorDateEntry")?.SetValue(IsVisibleProperty, false);
+                GetControl<Label>("EditorDateLabel")?.SetValue(IsVisibleProperty, false);
+                GetControl<Label>("EditorMapNameLabel")?.SetValue(IsVisibleProperty, false);
+                GetControl<Label>("EditorMapLabel")?.SetValue(IsVisibleProperty, false);
+                GetControl<Label>("EditorDoNotCountLabel")?.SetValue(IsVisibleProperty, true);
+                GetControl<Switch>("EditorDoNotCountSwitch")?.SetValue(IsVisibleProperty, true);
+                GetControl<Switch>("EditorDoNotCountSwitch")?.SetValue(Switch.IsToggledProperty, false);
+                foreach (var name in new[] { "EditorShowKnockMatrixLabel", "EditorShowWeaponMatrixLabel", "EditorShowVitalSignsLabel", "EditorShowKnockMatrixSwitch", "EditorShowWeaponMatrixSwitch", "EditorShowVitalSignsSwitch" })
+                    GetControl<VisualElement>(name)?.SetValue(IsVisibleProperty, true);
+                GetControl<Switch>("EditorShowKnockMatrixSwitch")?.SetValue(Switch.IsToggledProperty, true);
+                GetControl<Switch>("EditorShowWeaponMatrixSwitch")?.SetValue(Switch.IsToggledProperty, true);
+                GetControl<Switch>("EditorShowVitalSignsSwitch")?.SetValue(Switch.IsToggledProperty, true);
+                GetControl<WebView>("BrowserView")?.SetValue(WebView.SourceProperty, "http://localhost:5209/");
+
+                ClearSelection();
+                var parentSeason = _seasonItems?.FirstOrDefault(season => season.Sessions.Contains(currentSession));
+                if (parentSeason != null)
+                {
+                    parentSeason.IsExpanded = true;
+                    currentSession.IsExpanded = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert("Add Match", $"Unable to open the Add Match editor: {ex.Message}", "OK");
+            }
         }
         private string? _connectionString;
         private System.Collections.ObjectModel.ObservableCollection<PUBGCustomStats.Desktop.ViewModels.SeasonItem>? _seasonItems;
         private PUBGCustomStats.Desktop.ViewModels.SeasonItem? _selectedSeason;
         private PUBGCustomStats.Desktop.ViewModels.SessionItem? _selectedSession;
         private PUBGCustomStats.Desktop.ViewModels.MatchItem? _selectedMatch;
+        private Guid? _sessionCreationSeasonGuid;
+        private Guid? _matchCreationSessionGuid;
 
         public MainPage()
         {
@@ -265,6 +365,10 @@ namespace PUBGCustomStats.Desktop
         {
             if (sender is Label lbl && lbl.BindingContext is PUBGCustomStats.Desktop.ViewModels.SeasonItem item)
             {
+                _sessionCreationSeasonGuid = null;
+                _matchCreationSessionGuid = null;
+                GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
+                GetControl<Entry>("EditorMatchGuidEntry")?.SetValue(IsVisibleProperty, false);
                 // Show editor for the season (do not toggle expand/collapse here).
                 _selectedSeason = item;
                 _selectedSession = null;
@@ -348,6 +452,10 @@ namespace PUBGCustomStats.Desktop
 
             if (bindingContext is PUBGCustomStats.Desktop.ViewModels.SessionItem item)
             {
+                _sessionCreationSeasonGuid = null;
+                _matchCreationSessionGuid = null;
+                GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
+                GetControl<Entry>("EditorMatchGuidEntry")?.SetValue(IsVisibleProperty, false);
                 // Show editor for the session (do not toggle expand/collapse here).
                 _selectedSeason = null;
                 _selectedSession = item;
@@ -435,6 +543,8 @@ namespace PUBGCustomStats.Desktop
         {
             if (sender is Label lbl && lbl.BindingContext is PUBGCustomStats.Desktop.ViewModels.MatchItem item)
             {
+                _sessionCreationSeasonGuid = null;
+                _matchCreationSessionGuid = null;
                 _selectedSeason = null;
                 _selectedSession = null;
                 _selectedMatch = item;
@@ -481,6 +591,8 @@ namespace PUBGCustomStats.Desktop
                 {
                     dateEntry.IsVisible = false;
                 }
+                GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
+                GetControl<Entry>("EditorMatchGuidEntry")?.SetValue(IsVisibleProperty, false);
                 doNotCount?.IsVisible = true;
                 doNotCount?.IsToggled = item.Match.DoNotCount.GetValueOrDefault(false);
                 ShowMatchDisplaySettings(item.Match);
@@ -515,7 +627,7 @@ namespace PUBGCustomStats.Desktop
             }
         }
 
-        private void OnEditorSaveClicked(object sender, EventArgs e)
+        private async void OnEditorSaveClicked(object sender, EventArgs e)
         {
             try
             {
@@ -534,7 +646,53 @@ namespace PUBGCustomStats.Desktop
                 var dateEntry = GetControl<Entry>("EditorDateEntry");
                 var doNotCount = GetControl<Switch>("EditorDoNotCountSwitch");
 
-                if (_selectedSeason != null)
+                if (_matchCreationSessionGuid.HasValue)
+                {
+                    var matchGuidText = GetControl<Entry>("EditorMatchGuidEntry")?.Text?.Trim();
+                    if (!Guid.TryParse(matchGuidText, out var matchGuid) || matchGuid == Guid.Empty)
+                    {
+                        await DisplayAlert("Add Match", "Enter a valid match GUID.", "OK");
+                        return;
+                    }
+
+                    if (matchLogic.DbContext.Matches.Any(match => match.MatchGuid == matchGuid))
+                    {
+                        await DisplayAlert("Add Match", "A match with this GUID already exists.", "OK");
+                        return;
+                    }
+
+                    var matchName = nameEntry?.Text?.Trim();
+                    await Task.Run(() => matchLogic.AddMatch(
+                        matchGuid,
+                        _matchCreationSessionGuid.Value,
+                        string.IsNullOrWhiteSpace(matchName) ? null : matchName));
+                    matchLogic.IncludeExcludeMatch(matchGuid, !(doNotCount?.IsToggled ?? false));
+                    matchLogic.SetDisplaySettings(
+                        matchGuid,
+                        GetControl<Switch>("EditorShowKnockMatrixSwitch")?.IsToggled ?? true,
+                        GetControl<Switch>("EditorShowWeaponMatrixSwitch")?.IsToggled ?? true,
+                        GetControl<Switch>("EditorShowVitalSignsSwitch")?.IsToggled ?? true);
+                    _matchCreationSessionGuid = null;
+                }
+                else if (_sessionCreationSeasonGuid.HasValue)
+                {
+                    var newName = nameEntry?.Text?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(newName))
+                    {
+                        await DisplayAlert("Add Session", "Enter a session name.", "OK");
+                        return;
+                    }
+
+                    if (!DateTime.TryParse(dateEntry?.Text, out var newDate))
+                    {
+                        await DisplayAlert("Add Session", "Enter a valid session date and time.", "OK");
+                        return;
+                    }
+
+                    sessionLogic.CreateSession(newName, newDate, _sessionCreationSeasonGuid.Value);
+                    _sessionCreationSeasonGuid = null;
+                }
+                else if (_selectedSeason != null)
                 {
                     var newName = nameEntry?.Text ?? string.Empty;
                     seasonLogic.EditSeason(_selectedSeason.Season.SeasonGuid, newName);
@@ -583,6 +741,7 @@ namespace PUBGCustomStats.Desktop
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Failed to save edits: {ex.Message}");
+                await DisplayAlert("Error", $"Failed to save: {ex.Message}", "OK");
             }
         }
 
