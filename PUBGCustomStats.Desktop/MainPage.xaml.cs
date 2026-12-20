@@ -89,6 +89,7 @@ namespace PUBGCustomStats.Desktop
                 return;
             }
 
+            ShowEditorPanel();
             _selectedSeason = null;
             _selectedSession = null;
             _selectedMatch = null;
@@ -126,6 +127,181 @@ namespace PUBGCustomStats.Desktop
             currentSeason.IsExpanded = true;
         }
 
+        private async void OnGetMatchesClicked(object? sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(_connectionString))
+            {
+                await DisplayAlert("Get Matches", "The database connection is not available.", "OK");
+                return;
+            }
+
+            var gamerTag = await DisplayPromptAsync("Get Matches", "Enter gamer tag", placeholder: "Gamer tag");
+            if (string.IsNullOrWhiteSpace(gamerTag))
+                return;
+
+            try
+            {
+                var optionsBuilder = new DbContextOptionsBuilder<PUBGCustomStatsContext>();
+                optionsBuilder.UseSqlite(_connectionString);
+                var options = optionsBuilder.Options;
+                var apiKey = new Config(options).GetAPIKey();
+                if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    await DisplayAlert("Get Matches", "PUBG API key is not configured. Set the API key before searching for matches.", "OK");
+                    return;
+                }
+
+                var currentSessionGuid = new Session(options).GetCurrentSession();
+
+                var recentMatches = await Task.Run(() =>
+                {
+                    var integrationService = new PUBGCustomStats.Integration.IntegrationService(apiKey);
+                    var playerLogic = new PUBGCustomStats.Logic.Player(options, integrationService);
+                    var matchLogic = new PUBGCustomStats.Logic.Match(options, integrationService);
+                    var existingMatchGuids = matchLogic.ListMatches().Select(match => match.MatchGuid).ToHashSet();
+
+                    var newMatchGuids = playerLogic.GetRecentMatches(gamerTag.Trim())
+                        .Distinct()
+                        .Where(matchGuid => !existingMatchGuids.Contains(matchGuid))
+                        .ToList();
+                    var matchItems = new List<PUBGCustomStats.Desktop.ViewModels.MatchImportItem>();
+
+                    foreach (var matchGuid in newMatchGuids)
+                    {
+                        var matchData = integrationService.GetMatch(matchGuid);
+                        var attributes = matchData?.data?.attributes;
+                        var matchType = attributes == null
+                            ? "Unknown"
+                            : $"{(attributes.isCustomMatch ? "Custom" : "Normal")} {PUBGCustomStats.Logic.Match.GetGameMode(attributes.gameMode)}";
+                        var map = PUBGCustomStats.Logic.Match.GetMapName(attributes?.mapName);
+                        var startDateTime = attributes == null
+                            ? "Unknown"
+                            : attributes.createdAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+                        matchItems.Add(new PUBGCustomStats.Desktop.ViewModels.MatchImportItem
+                        {
+                            MatchGuid = matchGuid,
+                            MatchType = matchType,
+                            Map = map,
+                            StartDateTime = startDateTime
+                        });
+                    }
+
+                    return matchItems;
+                });
+
+                if (recentMatches.Count == 0)
+                {
+                    await DisplayAlert("Get Matches", "No new recent matches were found for that gamer tag.", "OK");
+                    return;
+                }
+
+                _matchImportSessionGuid = currentSessionGuid;
+                _matchImportItems = new System.Collections.ObjectModel.ObservableCollection<PUBGCustomStats.Desktop.ViewModels.MatchImportItem>(recentMatches);
+                GetControl<CollectionView>("MatchImportMatchesView")!.ItemsSource = _matchImportItems;
+                GetControl<Label>("MatchImportHeadingLabel")!.Text = $"Recent matches for {gamerTag.Trim()} — select the matches to add";
+                GetControl<Border>("EditorPanel")!.IsVisible = false;
+                GetControl<Border>("MatchImportPanel")!.IsVisible = true;
+                ClearSelection();
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert("Get Matches", $"Unable to get matches: {ex.Message}", "OK");
+            }
+        }
+
+        private async void OnAddSelectedMatchesClicked(object? sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(_connectionString))
+            {
+                await DisplayAlert("Get Matches", "The database connection is not available.", "OK");
+                return;
+            }
+
+            if (!_matchImportSessionGuid.HasValue)
+            {
+                await DisplayAlert("Get Matches", "Choose a current session before importing matches.", "OK");
+                return;
+            }
+
+            var selectedMatches = _matchImportItems
+                .Where(item => item.IsSelected)
+                .Select(item => (MatchGuid: item.MatchGuid, MatchName: string.IsNullOrWhiteSpace(item.MatchName) ? null : item.MatchName.Trim()))
+                .ToList();
+            if (selectedMatches.Count == 0)
+            {
+                await DisplayAlert("Get Matches", "Select at least one match to add.", "OK");
+                return;
+            }
+
+            try
+            {
+                var optionsBuilder = new DbContextOptionsBuilder<PUBGCustomStatsContext>();
+                optionsBuilder.UseSqlite(_connectionString);
+                var options = optionsBuilder.Options;
+                var apiKey = new Config(options).GetAPIKey();
+                if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    await DisplayAlert("Get Matches", "PUBG API key is not configured. Set the API key before importing matches.", "OK");
+                    return;
+                }
+
+                var sessionGuid = _matchImportSessionGuid.Value;
+
+                var importResult = await Task.Run(() =>
+                {
+                    var integrationService = new PUBGCustomStats.Integration.IntegrationService(apiKey);
+                    var matchLogic = new PUBGCustomStats.Logic.Match(options, integrationService);
+                    var failures = new List<string>();
+                    var addedCount = 0;
+
+                    foreach (var match in selectedMatches)
+                    {
+                        try
+                        {
+                            matchLogic.AddMatch(match.MatchGuid, sessionGuid, match.MatchName);
+                            addedCount++;
+                        }
+                        catch (Exception ex)
+                        {
+                            failures.Add($"{match.MatchGuid}: {ex.Message}");
+                        }
+                    }
+
+                    var existingMatchGuids = matchLogic.ListMatches().Select(match => match.MatchGuid).ToHashSet();
+                    return (AddedCount: addedCount, Failures: failures, ExistingMatchGuids: existingMatchGuids);
+                });
+
+                LoadSeasons();
+                foreach (var item in _matchImportItems.Where(item => importResult.ExistingMatchGuids.Contains(item.MatchGuid)).ToList())
+                    _matchImportItems.Remove(item);
+
+                GetControl<Label>("MatchImportHeadingLabel")!.Text = $"{_matchImportItems.Count} new recent match(es) available";
+                var message = $"Added {importResult.AddedCount} match(es).";
+                if (importResult.Failures.Count > 0)
+                    message += Environment.NewLine + Environment.NewLine + "Some matches could not be added:" + Environment.NewLine + string.Join(Environment.NewLine, importResult.Failures);
+                await DisplayAlert("Get Matches", message, "OK");
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert("Get Matches", $"Unable to add selected matches: {ex.Message}", "OK");
+            }
+        }
+
+        private void OnCancelMatchImportClicked(object? sender, EventArgs e)
+        {
+            GetControl<Border>("MatchImportPanel")!.IsVisible = false;
+            GetControl<Border>("EditorPanel")!.IsVisible = true;
+            _matchImportSessionGuid = null;
+        }
+
+        private void ShowEditorPanel()
+        {
+            GetControl<Border>("MatchImportPanel")!.IsVisible = false;
+            GetControl<Border>("EditorPanel")!.IsVisible = true;
+            _matchImportSessionGuid = null;
+        }
+
         private async void OnAddMatchClicked(object? sender, EventArgs e)
         {
             if (string.IsNullOrWhiteSpace(_connectionString))
@@ -149,6 +325,7 @@ namespace PUBGCustomStats.Desktop
                     return;
                 }
 
+                ShowEditorPanel();
                 _selectedSeason = null;
                 _selectedSession = null;
                 _selectedMatch = null;
@@ -189,6 +366,8 @@ namespace PUBGCustomStats.Desktop
         }
         private string? _connectionString;
         private System.Collections.ObjectModel.ObservableCollection<PUBGCustomStats.Desktop.ViewModels.SeasonItem>? _seasonItems;
+        private System.Collections.ObjectModel.ObservableCollection<PUBGCustomStats.Desktop.ViewModels.MatchImportItem> _matchImportItems = new();
+        private Guid? _matchImportSessionGuid;
         private PUBGCustomStats.Desktop.ViewModels.SeasonItem? _selectedSeason;
         private PUBGCustomStats.Desktop.ViewModels.SessionItem? _selectedSession;
         private PUBGCustomStats.Desktop.ViewModels.MatchItem? _selectedMatch;
@@ -306,8 +485,7 @@ namespace PUBGCustomStats.Desktop
 
                 var seasonLogic = new Season(options);
                 var sessionLogic = new Session(options);
-                // Match requires an IntegrationService in the constructor; listing matches uses DB only so pass empty API key
-                var matchLogic = new PUBGCustomStats.Logic.Match(options, new PUBGCustomStats.Integration.IntegrationService(""));
+                var matchLogic = new PUBGCustomStats.Logic.Match(options, CreateIntegrationService(options));
 
                 var seasons = seasonLogic.ListSeasons();
                 
@@ -365,6 +543,7 @@ namespace PUBGCustomStats.Desktop
         {
             if (sender is Label lbl && lbl.BindingContext is PUBGCustomStats.Desktop.ViewModels.SeasonItem item)
             {
+                ShowEditorPanel();
                 _sessionCreationSeasonGuid = null;
                 _matchCreationSessionGuid = null;
                 GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
@@ -452,6 +631,7 @@ namespace PUBGCustomStats.Desktop
 
             if (bindingContext is PUBGCustomStats.Desktop.ViewModels.SessionItem item)
             {
+                ShowEditorPanel();
                 _sessionCreationSeasonGuid = null;
                 _matchCreationSessionGuid = null;
                 GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
@@ -543,6 +723,7 @@ namespace PUBGCustomStats.Desktop
         {
             if (sender is Label lbl && lbl.BindingContext is PUBGCustomStats.Desktop.ViewModels.MatchItem item)
             {
+                ShowEditorPanel();
                 _sessionCreationSeasonGuid = null;
                 _matchCreationSessionGuid = null;
                 _selectedSeason = null;
@@ -640,7 +821,8 @@ namespace PUBGCustomStats.Desktop
 
                 var seasonLogic = new Season(options);
                 var sessionLogic = new Session(options);
-                var matchLogic = new PUBGCustomStats.Logic.Match(options, new PUBGCustomStats.Integration.IntegrationService(""));
+                var apiKey = new Config(options).GetAPIKey();
+                var matchLogic = new PUBGCustomStats.Logic.Match(options, new PUBGCustomStats.Integration.IntegrationService(apiKey ?? string.Empty));
 
                 var nameEntry = GetControl<Entry>("EditorNameEntry");
                 var dateEntry = GetControl<Entry>("EditorDateEntry");
@@ -648,6 +830,12 @@ namespace PUBGCustomStats.Desktop
 
                 if (_matchCreationSessionGuid.HasValue)
                 {
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        await DisplayAlert("Add Match", "PUBG API key is not configured. Set the API key before adding a match.", "OK");
+                        return;
+                    }
+
                     var matchGuidText = GetControl<Entry>("EditorMatchGuidEntry")?.Text?.Trim();
                     if (!Guid.TryParse(matchGuidText, out var matchGuid) || matchGuid == Guid.Empty)
                     {
@@ -743,6 +931,12 @@ namespace PUBGCustomStats.Desktop
                 System.Diagnostics.Debug.WriteLine($"Failed to save edits: {ex.Message}");
                 await DisplayAlert("Error", $"Failed to save: {ex.Message}", "OK");
             }
+        }
+
+        private PUBGCustomStats.Integration.IntegrationService CreateIntegrationService(DbContextOptions<PUBGCustomStatsContext> options)
+        {
+            var apiKey = new Config(options).GetAPIKey();
+            return new PUBGCustomStats.Integration.IntegrationService(apiKey ?? string.Empty);
         }
 
         private void HideMatchDisplaySettings()

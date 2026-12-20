@@ -3,28 +3,34 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="PUBGCustomStats.Desktop.MainPage">
 
-    <Grid ColumnDefinitions="250,*">
+    <Grid ColumnDefinitions="320,*">
         <!-- Left pane: Seasons tree/list -->
         <Border BackgroundColor="#F0F0F0" Padding="8" Grid.Column="0">
             <VerticalStackLayout Spacing="8">
                 <!-- Controls to add items -->
                 <HorizontalStackLayout Spacing="8" HorizontalOptions="Start">
-                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="56" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="68" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
                         <Label Text="Add&#10;Season" HorizontalOptions="Center" VerticalOptions="Center" TextColor="{StaticResource White}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" LineBreakMode="WordWrap" />
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnAddSeasonClicked" />
                         </Border.GestureRecognizers>
                     </Border>
-                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="56" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="68" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
                         <Label Text="Add&#10;Session" HorizontalOptions="Center" VerticalOptions="Center" TextColor="{StaticResource White}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" LineBreakMode="WordWrap" />
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnAddSessionClicked" />
                         </Border.GestureRecognizers>
                     </Border>
-                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="56" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="68" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
                         <Label Text="Add&#10;Match" HorizontalOptions="Center" VerticalOptions="Center" TextColor="{StaticResource White}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" LineBreakMode="WordWrap" />
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnAddMatchClicked" />
+                        </Border.GestureRecognizers>
+                    </Border>
+                    <Border BackgroundColor="{StaticResource Primary}" Stroke="Transparent" WidthRequest="68" HeightRequest="48" Padding="0" HorizontalOptions="Center" VerticalOptions="Center">
+                        <Label Text="Get&#10;Matches" HorizontalOptions="Center" VerticalOptions="Center" TextColor="{StaticResource White}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" LineBreakMode="WordWrap" />
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnGetMatchesClicked" />
                         </Border.GestureRecognizers>
                     </Border>
                 </HorizontalStackLayout>
@@ -135,7 +141,7 @@
         <!-- Right pane: editor on top, browser on bottom -->
         <Grid Grid.Column="1" RowDefinitions="Auto,*">
             <!-- Editor area -->
-            <Border Padding="12" BackgroundColor="#FFFFFF" Grid.Row="0">
+            <Border x:Name="EditorPanel" Padding="12" BackgroundColor="#FFFFFF" Grid.Row="0">
                 <!-- Two-column grid for editor details (Label / Value) -->
                 <Grid x:Name="EditorDetailsGrid" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
                     <Label x:Name="EditorHeadingLabel" Text="Editor" FontAttributes="Bold" Grid.ColumnSpan="2" />
@@ -169,6 +175,37 @@
                     <Switch x:Name="EditorShowVitalSignsSwitch" Grid.Row="8" Grid.Column="1" HorizontalOptions="Start" IsVisible="False" />
 
                     <Button Text="Save" Grid.Row="9" Grid.ColumnSpan="2" Clicked="OnEditorSaveClicked" HorizontalOptions="Start" />
+                </Grid>
+            </Border>
+            <Border x:Name="MatchImportPanel" Padding="12" BackgroundColor="#FFFFFF" Grid.Row="0" IsVisible="False">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
+                    <Label x:Name="MatchImportHeadingLabel" Grid.Row="0" FontAttributes="Bold" />
+                    <Grid Grid.Row="1" ColumnDefinitions="40,250,120,120,150,200" ColumnSpacing="8" Padding="2">
+                        <Label Text="Add" Grid.Column="0" HorizontalOptions="Center" />
+                        <Label Text="Match GUID" Grid.Column="1" />
+                        <Label Text="Match type" Grid.Column="2" />
+                        <Label Text="Map" Grid.Column="3" />
+                        <Label Text="Date/time" Grid.Column="4" />
+                        <Label Text="Match name" Grid.Column="5" />
+                    </Grid>
+                    <CollectionView x:Name="MatchImportMatchesView" Grid.Row="2" HeightRequest="300" SelectionMode="None">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="40,250,120,120,150,200" ColumnSpacing="8" Padding="2">
+                                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalOptions="Center" />
+                                    <Label Grid.Column="1" Text="{Binding MatchGuid}" VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                                    <Label Grid.Column="2" Text="{Binding MatchType}" VerticalOptions="Center" />
+                                    <Label Grid.Column="3" Text="{Binding Map}" VerticalOptions="Center" />
+                                    <Label Grid.Column="4" Text="{Binding StartDateTime}" VerticalOptions="Center" />
+                                    <Entry Grid.Column="5" Text="{Binding MatchName, Mode=TwoWay}" Placeholder="Optional name" VerticalOptions="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                    <HorizontalStackLayout Grid.Row="3" Spacing="8">
+                        <Button Text="Add Selected Matches" Clicked="OnAddSelectedMatchesClicked" />
+                        <Button Text="Cancel" Clicked="OnCancelMatchImportClicked" />
+                    </HorizontalStackLayout>
                 </Grid>
             </Border>
 

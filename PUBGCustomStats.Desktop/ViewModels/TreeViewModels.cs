@@ -21,6 +21,31 @@ namespace PUBGCustomStats.Desktop.ViewModels
         protected void Notify([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
+    public class MatchImportItem : INotifyPropertyChanged
+    {
+        public Guid MatchGuid { get; set; }
+        public string MatchType { get; set; } = "Unknown";
+        public string Map { get; set; } = "Unknown";
+        public string StartDateTime { get; set; } = "Unknown";
+
+        private bool _isSelected;
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set { _isSelected = value; Notify(); }
+        }
+
+        private string _matchName = string.Empty;
+        public string MatchName
+        {
+            get => _matchName;
+            set { _matchName = value; Notify(); }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        protected void Notify([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
     public class SessionItem : INotifyPropertyChanged
     {
         public Session Session { get; set; }
