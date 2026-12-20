@@ -174,7 +174,10 @@
                     <Label x:Name="EditorShowVitalSignsLabel" Text="Show Vital Signs:" Grid.Row="8" VerticalOptions="Center" IsVisible="False" />
                     <Switch x:Name="EditorShowVitalSignsSwitch" Grid.Row="8" Grid.Column="1" HorizontalOptions="Start" IsVisible="False" />
 
-                    <Button Text="Save" Grid.Row="9" Grid.ColumnSpan="2" Clicked="OnEditorSaveClicked" HorizontalOptions="Start" />
+                    <HorizontalStackLayout Grid.Row="9" Grid.ColumnSpan="2" Spacing="8">
+                        <Button Text="Save" Clicked="OnEditorSaveClicked" HorizontalOptions="Start" />
+                        <Button x:Name="DeleteMatchButton" Text="Delete Match" Clicked="OnDeleteMatchClicked" IsVisible="False" />
+                    </HorizontalStackLayout>
                 </Grid>
             </Border>
             <Border x:Name="MatchImportPanel" Padding="12" BackgroundColor="#FFFFFF" Grid.Row="0" IsVisible="False">

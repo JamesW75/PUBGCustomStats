@@ -90,6 +90,7 @@ namespace PUBGCustomStats.Desktop
             }
 
             ShowEditorPanel();
+            GetControl<Button>("DeleteMatchButton")?.SetValue(IsVisibleProperty, false);
             _selectedSeason = null;
             _selectedSession = null;
             _selectedMatch = null;
@@ -326,6 +327,7 @@ namespace PUBGCustomStats.Desktop
                 }
 
                 ShowEditorPanel();
+                GetControl<Button>("DeleteMatchButton")?.SetValue(IsVisibleProperty, false);
                 _selectedSeason = null;
                 _selectedSession = null;
                 _selectedMatch = null;
@@ -502,7 +504,8 @@ namespace PUBGCustomStats.Desktop
                     {
                         var sessionItem = new PUBGCustomStats.Desktop.ViewModels.SessionItem { Session = sess };
 
-                        var matches = matchLogic.ListMatches(sess.SessionGuid);
+                        var matches = matchLogic.ListMatches(sess.SessionGuid)
+                            .OrderByDescending(match => match.StartTime ?? DateTime.MinValue);
                         foreach (var m in matches)
                         {
                             var display = string.IsNullOrWhiteSpace(m.MatchName) ? "untitled" : m.MatchName;
@@ -544,6 +547,7 @@ namespace PUBGCustomStats.Desktop
             if (sender is Label lbl && lbl.BindingContext is PUBGCustomStats.Desktop.ViewModels.SeasonItem item)
             {
                 ShowEditorPanel();
+                GetControl<Button>("DeleteMatchButton")?.SetValue(IsVisibleProperty, false);
                 _sessionCreationSeasonGuid = null;
                 _matchCreationSessionGuid = null;
                 GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
@@ -632,6 +636,7 @@ namespace PUBGCustomStats.Desktop
             if (bindingContext is PUBGCustomStats.Desktop.ViewModels.SessionItem item)
             {
                 ShowEditorPanel();
+                GetControl<Button>("DeleteMatchButton")?.SetValue(IsVisibleProperty, false);
                 _sessionCreationSeasonGuid = null;
                 _matchCreationSessionGuid = null;
                 GetControl<Label>("EditorMatchGuidLabel")?.SetValue(IsVisibleProperty, false);
@@ -719,6 +724,47 @@ namespace PUBGCustomStats.Desktop
             }
         }
 
+        private async void OnDeleteMatchClicked(object? sender, EventArgs e)
+        {
+            if (_selectedMatch == null)
+                return;
+
+            var confirm = await DisplayAlert(
+                "Delete Match",
+                $"Delete match '{_selectedMatch.Display}'? This will also remove its stored match statistics and timeline data.",
+                "Delete",
+                "Cancel");
+            if (!confirm)
+                return;
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_connectionString))
+                    throw new InvalidOperationException("The database connection is not available.");
+
+                var optionsBuilder = new DbContextOptionsBuilder<PUBGCustomStatsContext>();
+                optionsBuilder.UseSqlite(_connectionString);
+                var matchLogic = new PUBGCustomStats.Logic.Match(optionsBuilder.Options, CreateIntegrationService(optionsBuilder.Options));
+                if (!matchLogic.DeleteMatch(_selectedMatch.Match.MatchGuid))
+                {
+                    await DisplayAlert("Delete Match", "The match could not be found.", "OK");
+                    return;
+                }
+
+                _selectedMatch = null;
+                GetControl<Button>("DeleteMatchButton")?.SetValue(IsVisibleProperty, false);
+                LoadSeasons();
+                ClearSelection();
+                GetControl<Label>("EditorHeadingLabel")?.SetValue(Label.TextProperty, "Editor");
+                GetControl<Entry>("EditorNameEntry")?.SetValue(Entry.TextProperty, string.Empty);
+                GetControl<WebView>("BrowserView")?.SetValue(WebView.SourceProperty, "http://localhost:5209/");
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert("Delete Match", $"Failed to delete match: {ex.Message}", "OK");
+            }
+        }
+
         private void OnMatchTapped(object sender, EventArgs e)
         {
             if (sender is Label lbl && lbl.BindingContext is PUBGCustomStats.Desktop.ViewModels.MatchItem item)
@@ -729,6 +775,7 @@ namespace PUBGCustomStats.Desktop
                 _selectedSeason = null;
                 _selectedSession = null;
                 _selectedMatch = item;
+                GetControl<Button>("DeleteMatchButton")?.SetValue(IsVisibleProperty, true);
 
                 // update selection state in the view models instead of forcing a full CollectionView reload
                 ClearSelection();
